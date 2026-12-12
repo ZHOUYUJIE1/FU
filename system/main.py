@@ -229,6 +229,11 @@ def save_experiment_config(args, seed):
         "backdoor_fedosd_target_client": getattr(args, "backdoor_fedosd_target_client", None),
         "backdoor_eval_source": getattr(args, "backdoor_eval_source", None),
         "backdoor_eval_attack_portion": getattr(args, "backdoor_eval_attack_portion", None),
+        "backdoor_eval_exclude_target_label": getattr(args, "backdoor_eval_exclude_target_label", None),
+        "enable_mia_attack": getattr(args, "enable_mia_attack", None),
+        "source_only": getattr(args, "source_only", None),
+        "evaluate_only": getattr(args, "evaluate_only", None),
+        "source_asr_gate": getattr(args, "source_asr_gate", None),
         "backdoor_train_poison_enabled": getattr(args, "backdoor_train_poison_enabled", None),
         "backdoor_train_poison_client_id": getattr(args, "backdoor_train_poison_client_id", None),
         "backdoor_train_poison_rate": getattr(args, "backdoor_train_poison_rate", None),
@@ -761,27 +766,38 @@ def _evaluate_attack_bundle_with_models(
     backdoor_settings = _resolve_backdoor_eval_settings(args, display_name=display_name)
     enable_backdoor_attack = bool(getattr(args, "enable_backdoor_attack", True))
 
-    mia_eval_model = mia_model if mia_model is not None else model
-    mia_result = membership_inference_attack(
-        mia_eval_model,
-        client,
-        args.device,
-        reference_data=attack_reference,
-        batch_size=args.batch_size,
-        mia_mode=mia_mode,
-        mia_reference_mode=mia_reference_mode,
-        client_oriented=mia_client_oriented,
-        all_clients=eval_clients if (mia_client_oriented or need_all_clients_for_mia) else None,
-        forgotten_client_ids=forgotten_client_ids if mia_client_oriented else None,
-        retained_client_ids=retained_client_ids if mia_client_oriented else None,
-    )
-    mia_result["model_source"] = str(mia_model_source if mia_model is not None else "global_model")
+    if bool(getattr(args, "enable_mia_attack", True)):
+        mia_eval_model = mia_model if mia_model is not None else model
+        mia_result = membership_inference_attack(
+            mia_eval_model,
+            client,
+            args.device,
+            reference_data=attack_reference,
+            batch_size=args.batch_size,
+            mia_mode=mia_mode,
+            mia_reference_mode=mia_reference_mode,
+            client_oriented=mia_client_oriented,
+            all_clients=eval_clients if (mia_client_oriented or need_all_clients_for_mia) else None,
+            forgotten_client_ids=forgotten_client_ids if mia_client_oriented else None,
+            retained_client_ids=retained_client_ids if mia_client_oriented else None,
+        )
+        mia_result["model_source"] = str(mia_model_source if mia_model is not None else "global_model")
+    else:
+        mia_result = {
+            "auc": 0.0,
+            "best_acc": 0.0,
+            "best_thr": 0.0,
+            "mia_sr": 0.0,
+            "model_source": "skipped",
+            "skipped": True,
+            "reason": "enable_mia_attack=False",
+        }
     if enable_backdoor_attack:
         backdoor_output = backdoor_attack(
             model,
             client,
             args.device,
-            max_batches=getattr(args, "backdoor_max_batches", 5),
+            max_batches=getattr(args, "backdoor_max_batches", 0),
             client_oriented=backdoor_client_oriented,
             all_clients=eval_clients if backdoor_client_oriented else None,
             forgotten_client_ids=forgotten_client_ids if backdoor_client_oriented else None,
@@ -795,6 +811,7 @@ def _evaluate_attack_bundle_with_models(
             data_source=backdoor_settings["eval_source"],
             label_mode=backdoor_settings["label_mode"],
             num_classes=getattr(args, "num_classes", None),
+            exclude_target_label=bool(getattr(args, "backdoor_eval_exclude_target_label", True)),
         )
         backdoor_acc, backdoor_details = _normalize_backdoor_output(backdoor_output)
 
@@ -813,6 +830,7 @@ def _evaluate_attack_bundle_with_models(
             data_source="train",
             label_mode=backdoor_settings["label_mode"],
             num_classes=getattr(args, "num_classes", None),
+            exclude_target_label=bool(getattr(args, "backdoor_eval_exclude_target_label", True)),
         )
         target_client_train_asr, target_client_train_details = _normalize_backdoor_output(target_client_train_output)
         backdoor_details["target_client_train_eval"] = target_client_train_details
@@ -1013,11 +1031,14 @@ def run_attack_evaluation(
     target_client_train_asr = attack_bundle["target_client_train_asr"]
     target_client_train_details = attack_bundle["target_client_train_details"]
 
-    print(
-        f"[{display_name}] AUC: {mia_result['auc']:.4f}, "
-        f"最佳准确率: {mia_result['best_acc']:.4f}, 最佳阈值: {mia_result['best_thr']:.4f}"
-    )
-    print(f"[{display_name}] MIA模型来源: {mia_result.get('model_source', 'global_model')}")
+    if mia_result.get("skipped", False):
+        print(f"[{display_name}MIA] 已跳过: {mia_result.get('reason', 'disabled')}")
+    else:
+        print(
+            f"[{display_name}] AUC: {mia_result['auc']:.4f}, "
+            f"最佳准确率: {mia_result['best_acc']:.4f}, 最佳阈值: {mia_result['best_thr']:.4f}"
+        )
+        print(f"[{display_name}] MIA模型来源: {mia_result.get('model_source', 'global_model')}")
     if "client_oriented" in mia_result:
         mia_groups = mia_result["client_oriented"]
         print(
@@ -1026,11 +1047,31 @@ def run_attack_evaluation(
             f"{mia_groups.get('retained_clients', {}).get('auc_mean', 0.0):.4f}"
         )
     if bool(getattr(args, "enable_backdoor_attack", True)):
-        print(f"[{display_name}后门攻击] 后门样本准确率: {backdoor_acc:.4f}")
+        target_asr = float(backdoor_details.get("asr", 0.0))
+        target_asr_n = int(backdoor_details.get("num_attack_samples", 0))
+        if target_asr_n > 0 and backdoor_details.get("asr_valid", True):
+            target_success_n = int(round(target_asr * target_asr_n))
+            print(
+                f"[{display_name}后门攻击] Target Client {backdoor_details.get('target_client_id')} "
+                f"ASR(test)={target_asr:.4%} ({target_success_n}/{target_asr_n})"
+            )
+        else:
+            print(f"[{display_name}后门攻击] Target ASR 无效：没有可评估的合格样本或未应用 trigger。")
+        print(f"[{display_name}后门攻击] client-oriented ASR summary: {backdoor_acc:.4f}")
+        if backdoor_details.get("classwise_asr"):
+            for class_id, item in backdoor_details["classwise_asr"].items():
+                print(
+                    f"[{display_name}后门攻击] source class {class_id}: "
+                    f"{item['asr']:.4%} ({item['success_count']}/{item['num_samples']})"
+                )
         print(
             f"[{display_name}后门攻击] 目标客户端ASR(local train): {target_client_train_asr:.4f}, "
             f"clean acc: {target_client_train_details.get('clean_acc', 0.0):.4f}"
         )
+        if bool(getattr(args, "source_only", False)) and stage_name == "pre_forget":
+            gate = float(getattr(args, "source_asr_gate", 0.8))
+            gate_status = "PASS" if target_asr_n > 0 and target_asr >= gate else "FAIL"
+            print(f"[Source ASR Gate] {gate_status}: threshold={gate:.1%}, observed={target_asr:.4%}")
         if attack_bundle["backdoor_client_oriented"] and isinstance(backdoor_details.get("client_oriented"), dict):
             group_stats = backdoor_details["client_oriented"]
             print(
@@ -1893,6 +1934,15 @@ def build_forgetting_overhead_summary(
     }
 
 def run(args):
+    if bool(getattr(args, "source_only", False)) and (
+        bool(getattr(args, "load_saved_model", False)) or bool(getattr(args, "retrain_only", False))
+    ):
+        raise ValueError("source_only requires a fresh Source training run; do not combine it with load_saved_model or retrain_only.")
+    if bool(getattr(args, "evaluate_only", False)) and (
+        not bool(getattr(args, "load_saved_model", False)) or bool(getattr(args, "retrain_only", False))
+    ):
+        raise ValueError("evaluate_only requires load_saved_model=True and retrain_only=False.")
+
     # 设置全局随机种子
     seed = args.random_seed  # 可配置的种子
     set_global_seed(seed)
@@ -2087,11 +2137,16 @@ def run(args):
                 server.clients[args.target_client_id],
                 args,
                 stage_name="pre_forget",
-                display_name="遗忘前MIA",
+                display_name="遗忘前评估",
                 attack_reference=attack_reference,
                 mia_model=pre_mia_model,
                 mia_model_source=pre_mia_model_source,
             )
+
+            if bool(getattr(args, "evaluate_only", False)):
+                print("[evaluate_only] Checkpoint evaluation completed; unlearning was not started.")
+                time_list.append(time.time() - start)
+                return
 
             # 遗忘阶段：遗忘客户端{args.target_client_id}
             print(f"\n============= 开始遗忘阶段 =============")
@@ -2665,11 +2720,16 @@ def run(args):
             server.clients[args.target_client_id],
             args,
             stage_name="pre_forget",
-            display_name="遗忘前MIA",
+            display_name="遗忘前评估",
             attack_reference=attack_reference,
             mia_model=pre_mia_model,
             mia_model_source=pre_mia_model_source,
         )
+
+        if bool(getattr(args, "source_only", False)):
+            print("[source_only] Source checkpoint and pre-forget ASR evidence saved; unlearning was not started.")
+            time_list.append(time.time() - start)
+            return
 
         # 遗忘阶段：遗忘客户端{args.target_client_id}
         print(f"\n============= 开始遗忘阶段 =============")
@@ -3255,8 +3315,8 @@ if __name__ == "__main__":
                         help="Target label used by the default backdoor trigger")
     parser.add_argument('--backdoor_label_mode', type=str, default="fixed_target", choices=["fixed_target", "class_shift"],
                         help="Label transform used by backdoor injection/evaluation")
-    parser.add_argument('--backdoor_max_batches', type=int, default=5,
-                        help="Max test batches per client used by backdoor evaluation")
+    parser.add_argument('--backdoor_max_batches', type=int, default=0,
+                        help="Max batches per client for backdoor evaluation; 0 means evaluate the full split")
     parser.add_argument('--backdoor_trigger_patch_size', type=int, default=3,
                         help="Patch size used by the default backdoor trigger")
     parser.add_argument('--backdoor_trigger_patch_value', type=float, default=1.0,
@@ -3267,6 +3327,16 @@ if __name__ == "__main__":
                         help="Dataset split used by backdoor ASR evaluation")
     parser.add_argument('--backdoor_eval_attack_portion', type=float, default=1.0,
                         help="Portion of each backdoor-eval batch that receives the trigger")
+    parser.add_argument('--backdoor_eval_exclude_target_label', type=str2bool, default=True,
+                        help="Exclude examples whose original label already equals the fixed ASR target label")
+    parser.add_argument('--enable_mia_attack', type=str2bool, default=True,
+                        help="Run membership-inference evaluation; disable for ASR-only experiments")
+    parser.add_argument('--source_only', type=str2bool, default=False,
+                        help="Train and evaluate the poisoned Source model, save its checkpoint, and skip unlearning")
+    parser.add_argument('--evaluate_only', type=str2bool, default=False,
+                        help="Load a saved checkpoint, evaluate clean utility and ASR, and skip unlearning")
+    parser.add_argument('--source_asr_gate', type=float, default=0.8,
+                        help="Source ASR validity threshold used by source_only runs")
     parser.add_argument('--backdoor_train_poison_enabled', type=str2bool, default=False,
                         help="Inject backdoor-triggered poisoned samples into target client local training data")
     parser.add_argument('--backdoor_train_poison_client_id', type=int, default=-1,
