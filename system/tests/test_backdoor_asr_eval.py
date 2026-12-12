@@ -61,6 +61,7 @@ class BackdoorASREvaluationTests(unittest.TestCase):
     def test_full_split_excludes_original_target_class(self):
         result = self.evaluate([0, 1, 2, 0, 3], batch_size=2)
         self.assertEqual(result["num_attack_samples"], 3)
+        self.assertEqual(result["num_attack_successes"], 3)
         self.assertEqual(result["num_clean_samples"], 5)
         self.assertTrue(result["asr_valid"])
         self.assertAlmostEqual(result["asr"], 1.0)
