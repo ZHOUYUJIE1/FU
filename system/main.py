@@ -821,7 +821,7 @@ def _evaluate_attack_bundle_with_models(
             model,
             client,
             args.device,
-            max_batches=getattr(args, "backdoor_max_batches", 5),
+            max_batches=getattr(args, "backdoor_max_batches", 0),
             client_oriented=False,
             return_details=True,
             auto_trigger=backdoor_settings["auto_trigger"],
