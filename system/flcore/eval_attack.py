@@ -1170,6 +1170,7 @@ def backdoor_attack(
         "asr_valid": bool(target_attack_n > 0 and effective_trigger is not None),
         "clean_acc": float(target_clean_acc),
         "num_attack_samples": int(target_attack_n),
+        "num_attack_successes": int(sum(item["success_count"] for item in target_classwise.values())),
         "num_clean_samples": int(target_clean_n),
         "trigger_applied": bool(effective_trigger is not None),
         "exclude_target_label_from_asr": bool(effective_exclude_target),
