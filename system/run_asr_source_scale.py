@@ -13,6 +13,7 @@ import os
 import random
 import subprocess
 import sys
+import shlex
 from pathlib import Path
 
 import numpy as np
@@ -145,6 +146,12 @@ def command_for(args, dataset_name, n_clients):
 
 def main():
     args = parse_args()
+    if not (0.0 < args.join_ratio <= 1.0):
+        raise ValueError("join-ratio must be in (0, 1].")
+    if args.join_ratio != 1.0:
+        raise ValueError("For this pilot, use join-ratio=1.0 so every client, including the poisoned target, participates in every round.")
+    if args.base_clients <= 0 or args.base_rounds <= 0:
+        raise ValueError("base-clients and base-rounds must be positive.")
     LOG_ROOT.mkdir(parents=True, exist_ok=True)
     for n_clients in args.client_counts:
         if n_clients < args.base_clients:
@@ -156,7 +163,7 @@ def main():
         print(f"[N={n_clients}] global_rounds={rounds}, local_epochs={args.local_epochs}, "
               f"join_ratio={args.join_ratio}, target_client={args.target_client_id}, "
               f"poison_rate={args.poison_rate}")
-        print("COMMAND:", " ".join(subprocess.list2cmdline([x]) for x in cmd))
+        print("COMMAND:", shlex.join(cmd))
         print("LOG:", log_path)
         if args.run:
             env = os.environ.copy()
