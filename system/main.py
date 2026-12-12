@@ -3273,7 +3273,7 @@ if __name__ == "__main__":
                         help="Poisoned client id; negative values fallback to target_client_id")
     parser.add_argument('--backdoor_train_poison_rate', type=float, default=0.0,
                         help="Poison ratio on eligible target-client training samples")
-    parser.add_argument('--backdoor_train_exclude_target_label', type=str2bool, default=False,
+    parser.add_argument('--backdoor_train_exclude_target_label', type=str2bool, default=True,
                         help="Exclude samples already in target label when constructing poisoned training set")
     parser.add_argument('--backdoor_train_seed', type=int, default=0,
                         help="Seed used for deterministic poisoned-sample selection per client")
