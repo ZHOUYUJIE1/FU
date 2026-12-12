@@ -2651,10 +2651,22 @@ def run(args):
                 attack_reference=attack_reference,
             )
 
-            # 保存重训练后的模型
+            # 保存重训练后的模型及其评估所需的客户端BN状态。
+            # 这样后续 evaluate_only 可以复现本次重训练评估时使用的本地buffer。
             retrain_model_save_path = build_result_artifact_path("retrain_model", args, "pt")
-            torch.save(retrain_model.state_dict(), retrain_model_save_path)
-            print(f"重训练后模型已保存到: {retrain_model_save_path}")
+            retrain_client_buffer_states = {
+                client.id: extract_buffer_state(client.model)
+                for client in server.clients
+            } if has_batchnorm_buffers(retrain_model) else {}
+            retrain_checkpoint = {
+                "model_state_dict": retrain_model.state_dict(),
+                "client_buffer_states": retrain_client_buffer_states,
+            }
+            torch.save(retrain_checkpoint, retrain_model_save_path)
+            print(
+                f"重训练后模型及客户端buffer状态已保存到: {retrain_model_save_path} "
+                f"(clients={len(retrain_client_buffer_states)})"
+            )
 
             time_list.append(time.time() - start)
             return
