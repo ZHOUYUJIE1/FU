@@ -1017,7 +1017,8 @@ def _evaluate_client_backdoor_split(
             pred = torch.argmax(output, dim=1)
             correct += (pred == y).sum().item()
             total += y.size(0)
-            if max_batches is not None and batch_idx + 1 >= max_batches:
+            # max_batches <= 0 means evaluate the complete split.
+            if max_batches is not None and int(max_batches) > 0 and batch_idx + 1 >= int(max_batches):
                 break
 
     acc = correct / max(total, 1)
