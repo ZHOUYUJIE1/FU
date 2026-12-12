@@ -2137,16 +2137,20 @@ def run(args):
 
             # 遗忘前攻击评估
             print("\n============= 遗忘前攻击评估 =============")
-            attack_reference = _build_target_attack_reference(
-                args,
-                server.clients[args.target_client_id],
-                eval_clients=getattr(args, "_attack_eval_clients", None),
-            )
-            pre_mia_model, pre_mia_model_source = _load_target_local_model_last_for_mia(
-                model_path,
-                server,
-                args,
-            )
+            if bool(getattr(args, "enable_mia_attack", True)):
+                attack_reference = _build_target_attack_reference(
+                    args,
+                    server.clients[args.target_client_id],
+                    eval_clients=getattr(args, "_attack_eval_clients", None),
+                )
+                pre_mia_model, pre_mia_model_source = _load_target_local_model_last_for_mia(
+                    model_path,
+                    server,
+                    args,
+                )
+            else:
+                attack_reference = None
+                pre_mia_model, pre_mia_model_source = None, "skipped"
             mia_pre, backdoor_acc_pre = run_attack_evaluation(
                 global_model,
                 server.clients[args.target_client_id],
@@ -2619,10 +2623,14 @@ def run(args):
 
             # 对目标客户端做同样的攻击评估（MIA + 后门）
             print("\n============= 重训练后攻击评估（目标客户端） =============")
-            attack_reference = _build_target_attack_reference(
-                args,
-                server.clients[args.target_client_id],
-                eval_clients=getattr(args, "_attack_eval_clients", None),
+            attack_reference = (
+                _build_target_attack_reference(
+                    args,
+                    server.clients[args.target_client_id],
+                    eval_clients=getattr(args, "_attack_eval_clients", None),
+                )
+                if bool(getattr(args, "enable_mia_attack", True))
+                else None
             )
             run_attack_evaluation(
                 retrain_model,
@@ -2644,7 +2652,11 @@ def run(args):
         # 训练联邦学习模型
         server.train()
 
-        target_local_model_last = _capture_target_local_model_last(server, args)
+        target_local_model_last = (
+            _capture_target_local_model_last(server, args)
+            if bool(getattr(args, "enable_mia_attack", True))
+            else None
+        )
         
         # 保存训练后的全局模型
         global_model = copy.deepcopy(server.global_model)
@@ -2721,10 +2733,14 @@ def run(args):
 
         # 遗忘前攻击评估
         print("\n============= 遗忘前攻击评估 =============")
-        attack_reference = _build_target_attack_reference(
-            args,
-            server.clients[args.target_client_id],
-            eval_clients=getattr(args, "_attack_eval_clients", None),
+        attack_reference = (
+            _build_target_attack_reference(
+                args,
+                server.clients[args.target_client_id],
+                eval_clients=getattr(args, "_attack_eval_clients", None),
+            )
+            if bool(getattr(args, "enable_mia_attack", True))
+            else None
         )
         pre_mia_model = target_local_model_last
         pre_mia_model_source = "target_local_model_last" if pre_mia_model is not None else "global_model"
