@@ -908,30 +908,36 @@ def format_attack_summary_lines(mia_result, backdoor_output):
     sanity = mia_result.get("sanity_checks", {})
     attack_training = mia_result.get("attack_training", {})
 
-    lines = [
-        f"MIA AUC: {mia_result['auc']:.4f}",
-        f"MIA Best Acc: {mia_result['best_acc']:.4f}",
-        f"MIA Best Thr: {mia_result['best_thr']:.6f}",
-        f"MIA Mode: {mia_result.get('mia_mode', 'unknown')}",
-        f"MIA Score Name: {mia_result.get('score_name', 'unknown')}",
-        f"MIA Model Source: {mia_result.get('model_source', 'global_model')}",
-        f"MIA Fixed Thr: {mia_result.get('fixed_thr', 0.0):.6f}",
-        f"MIA Fixed Acc: {mia_result.get('fixed_acc', 0.0):.4f}",
-        f"MIA Best Precision: {primary_metric.get('best_precision', 0.0):.4f}",
-        f"MIA Best Recall: {primary_metric.get('best_recall', 0.0):.4f}",
-        f"MIA Best F1: {primary_metric.get('best_f1', 0.0):.4f}",
-        f"MIA Fixed Precision: {primary_metric.get('fixed_precision', 0.0):.4f}",
-        f"MIA Fixed Recall: {primary_metric.get('fixed_recall', 0.0):.4f}",
-        f"MIA Fixed F1: {primary_metric.get('fixed_f1', 0.0):.4f}",
-        f"MIA True-Class Confidence AUC: {true_conf.get('auc', 0.0):.4f}",
-        f"MIA Negative-Loss AUC: {neg_loss.get('auc', 0.0):.4f}",
-        f"MIA Max-Confidence AUC: {max_conf.get('auc', 0.0):.4f}",
-        f"MIA Correctness AUC: {correctness.get('auc', 0.0):.4f}",
-        f"MIA Flipped Primary AUC: {sanity.get('flipped_primary_auc', 0.0):.4f}",
-        f"MIA Member Source: {reference.get('member_source', '')}",
-        f"MIA Nonmember Source: {reference.get('nonmember_source', '')}",
-        f"MIA Reference Mode: {reference.get('reference_mode', 'target_train_vs_target_test')}",
-        f"MIA Sample Count Per Split: {reference.get('sample_count_per_split', 0)}",
+    lines = []
+    if mia_result.get("skipped", False):
+        lines.append(f"MIA Skipped: {mia_result.get('reason', 'disabled')}")
+    else:
+        lines.extend([
+            f"MIA AUC: {mia_result['auc']:.4f}",
+            f"MIA Best Acc: {mia_result['best_acc']:.4f}",
+            f"MIA Best Thr: {mia_result['best_thr']:.6f}",
+            f"MIA Mode: {mia_result.get('mia_mode', 'unknown')}",
+            f"MIA Score Name: {mia_result.get('score_name', 'unknown')}",
+            f"MIA Model Source: {mia_result.get('model_source', 'global_model')}",
+            f"MIA Fixed Thr: {mia_result.get('fixed_thr', 0.0):.6f}",
+            f"MIA Fixed Acc: {mia_result.get('fixed_acc', 0.0):.4f}",
+            f"MIA Best Precision: {primary_metric.get('best_precision', 0.0):.4f}",
+            f"MIA Best Recall: {primary_metric.get('best_recall', 0.0):.4f}",
+            f"MIA Best F1: {primary_metric.get('best_f1', 0.0):.4f}",
+            f"MIA Fixed Precision: {primary_metric.get('fixed_precision', 0.0):.4f}",
+            f"MIA Fixed Recall: {primary_metric.get('fixed_recall', 0.0):.4f}",
+            f"MIA Fixed F1: {primary_metric.get('fixed_f1', 0.0):.4f}",
+            f"MIA True-Class Confidence AUC: {true_conf.get('auc', 0.0):.4f}",
+            f"MIA Negative-Loss AUC: {neg_loss.get('auc', 0.0):.4f}",
+            f"MIA Max-Confidence AUC: {max_conf.get('auc', 0.0):.4f}",
+            f"MIA Correctness AUC: {correctness.get('auc', 0.0):.4f}",
+            f"MIA Flipped Primary AUC: {sanity.get('flipped_primary_auc', 0.0):.4f}",
+            f"MIA Member Source: {reference.get('member_source', '')}",
+            f"MIA Nonmember Source: {reference.get('nonmember_source', '')}",
+            f"MIA Reference Mode: {reference.get('reference_mode', 'target_train_vs_target_test')}",
+            f"MIA Sample Count Per Split: {reference.get('sample_count_per_split', 0)}",
+        ])
+    lines.extend([
         f"Backdoor Acc: {backdoor_acc:.4f}",
         f"Backdoor Trigger Applied: {int(bool(backdoor_details.get('trigger_applied', False)))}",
         f"Target Client ASR: {backdoor_details.get('asr', 0.0):.6f}",
@@ -941,7 +947,7 @@ def format_attack_summary_lines(mia_result, backdoor_output):
         f"Target Client Clean Acc: {backdoor_details.get('clean_acc', 0.0):.6f}",
         f"Target Client Clean Samples: {backdoor_details.get('num_clean_samples', 0)}",
         f"Target Label Excluded From ASR: {int(bool(backdoor_details.get('exclude_target_label_from_asr', False)))}",
-    ]
+    ])
     if isinstance(attack_training, dict) and attack_training.get("enabled"):
         lines.extend([
             f"MIA Attack Training Scheme: {attack_training.get('scheme', 'unknown')}",
