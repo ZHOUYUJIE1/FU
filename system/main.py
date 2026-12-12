@@ -2046,7 +2046,11 @@ def run(args):
             buffer_checkpoint_path = (
                 getattr(args, "client_buffer_checkpoint_path", "").strip() or model_path
             )
-            buffer_checkpoint_data = loaded_data if buffer_checkpoint_path == model_path else {}
+            buffer_checkpoint_data = (
+                loaded_data
+                if buffer_checkpoint_path == model_path
+                else torch.load(buffer_checkpoint_path, map_location=args.device)
+            )
             client_buffer_states, client_buffer_source = load_client_buffer_states_from_checkpoint(
                 buffer_checkpoint_path, buffer_checkpoint_data, map_location=args.device
             )
