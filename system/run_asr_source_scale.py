@@ -9,6 +9,7 @@ are held fixed. Global rounds are scaled linearly with N relative to the
 volume. Always inspect the emitted config and ASR gate before launching FU.
 """
 import argparse
+import importlib
 import os
 import random
 import subprocess
@@ -74,6 +75,13 @@ def make_dataset(args, n_clients):
             raw_target.symlink_to(raw_source, target_is_directory=True)
 
         dataset_utils.set_partition_config(alpha_value=float(args.alpha))
+        # The generator imports utils.dataset_utils through the legacy top-level
+        # package name, which is a distinct module object from dataset.utils.
+        legacy_dataset_utils = importlib.import_module("utils.dataset_utils")
+        if hasattr(legacy_dataset_utils, "set_partition_config"):
+            legacy_dataset_utils.set_partition_config(alpha_value=float(args.alpha))
+        else:
+            legacy_dataset_utils.alpha = float(args.alpha)
         random.seed(args.seed)
         np.random.seed(args.seed)
         torch.manual_seed(args.seed)
