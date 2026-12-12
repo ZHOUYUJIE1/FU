@@ -949,31 +949,117 @@ def _default_backdoor_trigger(
     return x, poisoned_y
 
 
-def _evaluate_client_backdoor_split(model, client, device, trigger_func=None, max_batches=5, data_source="test"):
+def _index_nested_batch(item, indices):
+    if torch.is_tensor(item):
+        return item[indices]
+    if isinstance(item, tuple):
+        return tuple(_index_nested_batch(value, indices) for value in item)
+    if isinstance(item, list):
+        return [_index_nested_batch(value, indices) for value in item]
+    return item
+
+
+def _slice_nested_batch(item, end):
+    if torch.is_tensor(item):
+        return item[:end]
+    if isinstance(item, tuple):
+        return tuple(_slice_nested_batch(value, end) for value in item)
+    if isinstance(item, list):
+        return [_slice_nested_batch(value, end) for value in item]
+    return item
+
+
+def _evaluate_client_backdoor_split(
+    model,
+    client,
+    device,
+    trigger_func=None,
+    max_batches=0,
+    data_source="test",
+    target_label=0,
+    exclude_target_label=False,
+    attack_portion=1.0,
+    return_classwise=False,
+):
+    """Evaluate a triggered split using only samples that actually receive the trigger.
+
+    For fixed-target ASR, original target-class examples are excluded before
+    poisoning. A zero/None batch limit means the complete split is evaluated.
+    """
     model.eval()
     total = 0
     correct = 0
+    classwise_counts = {}
 
     if str(data_source).strip().lower() == "train":
         eval_data = _load_backdoor_eval_data(client, data_source="train")
         testloader = DataLoader(eval_data, batch_size=client.batch_size, shuffle=False, drop_last=False)
     else:
         testloader = client.load_test_data()
+
     with torch.no_grad():
         for batch_idx, (x, y) in enumerate(testloader):
+            original_labels = None
             if trigger_func is not None:
+                if not torch.is_tensor(y):
+                    y = torch.as_tensor(y)
+                if exclude_target_label:
+                    eligible_mask = y != int(target_label)
+                    x = _index_nested_batch(x, eligible_mask)
+                    y = y[eligible_mask]
+                original_labels = y.detach().cpu().clone()
+
+                eligible_count = int(y.shape[0])
+                attack_count = int(round(float(attack_portion) * eligible_count))
+                attack_count = max(0, min(eligible_count, attack_count))
+                if attack_count <= 0:
+                    if max_batches is not None and int(max_batches) > 0 and batch_idx + 1 >= int(max_batches):
+                        break
+                    continue
+
+                if attack_count < eligible_count:
+                    x = _slice_nested_batch(x, attack_count)
+                    y = y[:attack_count]
+                    original_labels = original_labels[:attack_count]
+
                 x, y = trigger_func(x, y)
+
+            if int(y.shape[0]) == 0:
+                if max_batches is not None and int(max_batches) > 0 and batch_idx + 1 >= int(max_batches):
+                    break
+                continue
+
             x = _move_to_device(x, device)
             y = y.to(device)
             output = model(x)
             pred = torch.argmax(output, dim=1)
-            correct += (pred == y).sum().item()
-            total += y.size(0)
-            if max_batches is not None and batch_idx >= max_batches:
+            batch_correct = pred.eq(y)
+            correct += int(batch_correct.sum().item())
+            total += int(y.size(0))
+
+            if return_classwise and original_labels is not None:
+                original_labels = original_labels.to(batch_correct.device)
+                for class_id in torch.unique(original_labels).tolist():
+                    class_mask = original_labels.eq(int(class_id))
+                    class_key = str(int(class_id))
+                    counts = classwise_counts.setdefault(class_key, {"success_count": 0, "num_samples": 0})
+                    counts["success_count"] += int(batch_correct[class_mask].sum().item())
+                    counts["num_samples"] += int(class_mask.sum().item())
+
+            if max_batches is not None and int(max_batches) > 0 and batch_idx + 1 >= int(max_batches):
                 break
 
-    acc = correct / max(total, 1)
-    return float(acc), int(total)
+    acc = float(correct / total) if total > 0 else 0.0
+    classwise = {
+        class_key: {
+            **counts,
+            "asr": float(counts["success_count"] / counts["num_samples"]) if counts["num_samples"] else 0.0,
+        }
+        for class_key, counts in sorted(classwise_counts.items(), key=lambda item: int(item[0]))
+    }
+    if return_classwise:
+        return acc, int(total), classwise
+    return acc, int(total)
 
 
 def _summarize_backdoor_metrics(client_metrics):
@@ -986,13 +1072,19 @@ def _summarize_backdoor_metrics(client_metrics):
             summary[f"{metric}_mean"] = 0.0
             summary[f"{metric}_std"] = 0.0
             summary[f"{metric}_sample_weighted"] = 0.0
+        summary["num_clients_with_valid_asr"] = 0
         return summary
 
     for metric, weight_key in (("asr", "num_attack_samples"), ("clean_acc", "num_clean_samples")):
         values = np.asarray([item[metric] for item in client_metrics], dtype=np.float64)
         weights = np.asarray([item[weight_key] for item in client_metrics], dtype=np.float64)
-        summary[f"{metric}_mean"] = float(np.mean(values))
-        summary[f"{metric}_std"] = float(np.std(values))
+        if metric == "asr":
+            valid = weights > 0
+            values = values[valid]
+            weights = weights[valid]
+            summary["num_clients_with_valid_asr"] = int(np.sum(valid))
+        summary[f"{metric}_mean"] = float(np.mean(values)) if values.size else 0.0
+        summary[f"{metric}_std"] = float(np.std(values)) if values.size else 0.0
         summary[f"{metric}_sample_weighted"] = (
             float(np.average(values, weights=weights)) if np.sum(weights) > 0 else 0.0
         )
@@ -1004,7 +1096,7 @@ def backdoor_attack(
     client,
     device,
     trigger_func=None,
-    max_batches=5,
+    max_batches=0,
     client_oriented=False,
     all_clients=None,
     forgotten_client_ids=None,
@@ -1018,33 +1110,47 @@ def backdoor_attack(
     data_source="test",
     label_mode="fixed_target",
     num_classes=None,
+    exclude_target_label=True,
 ):
     """
-    后门攻击评估：默认保持旧接口返回 float（target client 上的 ASR）。
-    开启 client_oriented 时，返回包含按 client/分组聚合的详细信息。
+    Evaluate a backdoor attack. Fixed-target ASR excludes samples whose
+    original label already equals the target label. max_batches<=0 evaluates
+    the complete split. The legacy float return is preserved.
     """
     effective_trigger = trigger_func
     if effective_trigger is None and auto_trigger:
-        # Keep legacy behavior unless explicitly enabled via config.
+        # attack_portion is applied by the evaluator so the denominator only
+        # contains examples that actually receive the trigger.
         effective_trigger = lambda x, y: _default_backdoor_trigger(
             x,
             y,
             target_label=trigger_target_label,
             patch_size=trigger_patch_size,
             patch_value=trigger_patch_value,
-            attack_portion=attack_portion,
+            attack_portion=1.0,
             label_mode=label_mode,
             num_classes=num_classes,
         )
 
-    target_asr, target_attack_n = _evaluate_client_backdoor_split(
-        model,
-        client,
-        device,
-        trigger_func=effective_trigger,
-        max_batches=max_batches,
-        data_source=data_source,
+    effective_exclude_target = bool(
+        exclude_target_label and str(label_mode).strip().lower() == "fixed_target"
     )
+    if effective_trigger is not None:
+        target_asr, target_attack_n, target_classwise = _evaluate_client_backdoor_split(
+            model,
+            client,
+            device,
+            trigger_func=effective_trigger,
+            max_batches=max_batches,
+            data_source=data_source,
+            target_label=trigger_target_label,
+            exclude_target_label=effective_exclude_target,
+            attack_portion=attack_portion,
+            return_classwise=True,
+        )
+    else:
+        target_asr, target_attack_n, target_classwise = 0.0, 0, {}
+
     target_clean_acc, target_clean_n = _evaluate_client_backdoor_split(
         model,
         client,
@@ -1059,11 +1165,16 @@ def backdoor_attack(
 
     details = {
         "target_client_id": int(client.id),
+        "target_label": int(trigger_target_label),
         "asr": float(target_asr),
+        "asr_valid": bool(target_attack_n > 0 and effective_trigger is not None),
         "clean_acc": float(target_clean_acc),
         "num_attack_samples": int(target_attack_n),
+        "num_attack_successes": int(sum(item["success_count"] for item in target_classwise.values())),
         "num_clean_samples": int(target_clean_n),
         "trigger_applied": bool(effective_trigger is not None),
+        "exclude_target_label_from_asr": bool(effective_exclude_target),
+        "classwise_asr": target_classwise,
         "data_source": str(data_source).strip().lower(),
         "attack_portion": float(attack_portion),
     }
@@ -1080,14 +1191,20 @@ def backdoor_attack(
 
     per_client = []
     for eval_client in eval_clients:
-        asr, attack_n = _evaluate_client_backdoor_split(
-            model,
-            eval_client,
-            device,
-            trigger_func=effective_trigger,
-            max_batches=max_batches,
-            data_source=data_source,
-        )
+        if effective_trigger is not None:
+            asr, attack_n = _evaluate_client_backdoor_split(
+                model,
+                eval_client,
+                device,
+                trigger_func=effective_trigger,
+                max_batches=max_batches,
+                data_source=data_source,
+                target_label=trigger_target_label,
+                exclude_target_label=effective_exclude_target,
+                attack_portion=attack_portion,
+            )
+        else:
+            asr, attack_n = 0.0, 0
         clean_acc, clean_n = _evaluate_client_backdoor_split(
             model,
             eval_client,
@@ -1099,6 +1216,7 @@ def backdoor_attack(
         per_client.append({
             "client_id": int(eval_client.id),
             "asr": float(asr),
+            "asr_valid": bool(attack_n > 0 and effective_trigger is not None),
             "clean_acc": float(clean_acc),
             "num_attack_samples": int(attack_n),
             "num_clean_samples": int(clean_n),
