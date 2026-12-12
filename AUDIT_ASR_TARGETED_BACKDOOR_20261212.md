@@ -30,7 +30,7 @@
 
 ### 1.5 训练注毒默认值
 
-命令行参数 `backdoor_train_exclude_target_label` 的默认值由 False 调整为 True，与客户端内部默认值一致。用户仍可显式传入 False 覆盖该设置。训练期注毒仍仅作用于配置指定的目标客户端。
+命令行参数 `backdoor_train_exclude_target_label` 的默认值由 False 调整为 True，与客户端内部默认值一致。用户仍可显式传入 False 覆盖该设置。在普通 sample-ratio 注毒模式下，原始目标类别样本默认不参与投毒；`backdoor_fedosd_target_client=True` 是独立的 FedOSD 风格全目标客户端注毒模式，会按其既有定义绕过该排除条件。训练期注毒仍仅作用于配置指定的目标客户端。
 
 ## 2. 修复后的指标定义
 
@@ -61,7 +61,7 @@
 2. attack_portion 为 0 时不生成攻击样本。
 3. max_batches=2 时严格只处理两个 batch。
 4. 非目标客户端训练数据不被注毒。
-5. 目标客户端训练注毒排除原始目标类别。
+5. 普通 sample-ratio 模式下，目标客户端训练注毒排除原始目标类别（FedOSD 全客户端注毒模式按其独立定义处理）。
 
 在服务器上切换到本分支后，从 `system` 目录执行：
 
