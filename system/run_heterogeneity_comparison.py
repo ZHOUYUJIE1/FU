@@ -125,8 +125,21 @@ MAIN_DEFAULTS = {
     "protection_level": "weak",
     "backdoor_fedosd_target_client": False,
     "enable_backdoor_attack": True,
+    "backdoor_auto_trigger": True,
+    "backdoor_target_label": 0,
+    "backdoor_label_mode": "fixed_target",
+    "backdoor_max_batches": 0,
+    "backdoor_trigger_patch_size": 3,
+    "backdoor_trigger_patch_value": 1.0,
     "backdoor_eval_source": "test",
     "backdoor_eval_attack_portion": 1.0,
+    "backdoor_eval_exclude_target_label": True,
+    "enable_mia_attack": True,
+    "backdoor_train_poison_enabled": False,
+    "backdoor_train_poison_client_id": -1,
+    "backdoor_train_poison_rate": 0.0,
+    "backdoor_train_exclude_target_label": False,
+    "backdoor_train_seed": 0,
     "target_client_id": 5,
     "load_saved_model": False,
     "saved_model_path": "/home/siguangchen/zyj/FUcopy/system/results/exp_configs/global_model_Cifar10_FedAvg_test_1_fedau.pt",
@@ -188,8 +201,21 @@ MAIN_ARG_FLAGS = {
     "protection_level": "--protection_level",
     "backdoor_fedosd_target_client": "--backdoor_fedosd_target_client",
     "enable_backdoor_attack": "--enable_backdoor_attack",
+    "backdoor_auto_trigger": "--backdoor_auto_trigger",
+    "backdoor_target_label": "--backdoor_target_label",
+    "backdoor_label_mode": "--backdoor_label_mode",
+    "backdoor_max_batches": "--backdoor_max_batches",
+    "backdoor_trigger_patch_size": "--backdoor_trigger_patch_size",
+    "backdoor_trigger_patch_value": "--backdoor_trigger_patch_value",
     "backdoor_eval_source": "--backdoor_eval_source",
     "backdoor_eval_attack_portion": "--backdoor_eval_attack_portion",
+    "backdoor_eval_exclude_target_label": "--backdoor_eval_exclude_target_label",
+    "enable_mia_attack": "--enable_mia_attack",
+    "backdoor_train_poison_enabled": "--backdoor_train_poison_enabled",
+    "backdoor_train_poison_client_id": "--backdoor_train_poison_client_id",
+    "backdoor_train_poison_rate": "--backdoor_train_poison_rate",
+    "backdoor_train_exclude_target_label": "--backdoor_train_exclude_target_label",
+    "backdoor_train_seed": "--backdoor_train_seed",
     "target_client_id": "--target_client_id",
     "load_saved_model": "--load_saved_model",
     "saved_model_path": "--saved_model_path",
@@ -305,6 +331,20 @@ def parse_args():
                         choices=["true", "false"])
     parser.add_argument("--backdoor-eval-source", type=str, default="test", choices=["test", "train"])
     parser.add_argument("--backdoor-eval-attack-portion", type=float, default=1.0)
+    parser.add_argument("--backdoor-auto-trigger", type=str, default="true", choices=["true", "false"])
+    parser.add_argument("--backdoor-target-label", type=int, default=0)
+    parser.add_argument("--backdoor-label-mode", type=str, default="fixed_target", choices=["fixed_target", "class_shift"])
+    parser.add_argument("--backdoor-max-batches", type=int, default=0,
+                        help="0 evaluates the complete target-client split")
+    parser.add_argument("--backdoor-trigger-patch-size", type=int, default=3)
+    parser.add_argument("--backdoor-trigger-patch-value", type=float, default=1.0)
+    parser.add_argument("--backdoor-eval-exclude-target-label", type=str, default="true", choices=["true", "false"])
+    parser.add_argument("--enable-mia-attack", type=str, default="true", choices=["true", "false"])
+    parser.add_argument("--backdoor-train-poison-enabled", type=str, default="false", choices=["true", "false"])
+    parser.add_argument("--backdoor-train-poison-client-id", type=int, default=-1)
+    parser.add_argument("--backdoor-train-poison-rate", type=float, default=0.0)
+    parser.add_argument("--backdoor-train-exclude-target-label", type=str, default="false", choices=["true", "false"])
+    parser.add_argument("--backdoor-train-seed", type=int, default=0)
 
     return parser.parse_args()
 
@@ -546,8 +586,21 @@ def build_main_command(args, dataset_name, level, method):
         "protection_level": args.protection_level,
         "backdoor_fedosd_target_client": args.backdoor_fedosd_target_client.lower() == "true",
         "enable_backdoor_attack": args.enable_backdoor_attack.lower() == "true",
+        "backdoor_auto_trigger": args.backdoor_auto_trigger.lower() == "true",
+        "backdoor_target_label": args.backdoor_target_label,
+        "backdoor_label_mode": args.backdoor_label_mode,
+        "backdoor_max_batches": args.backdoor_max_batches,
+        "backdoor_trigger_patch_size": args.backdoor_trigger_patch_size,
+        "backdoor_trigger_patch_value": args.backdoor_trigger_patch_value,
         "backdoor_eval_source": args.backdoor_eval_source,
         "backdoor_eval_attack_portion": args.backdoor_eval_attack_portion,
+        "backdoor_eval_exclude_target_label": args.backdoor_eval_exclude_target_label.lower() == "true",
+        "enable_mia_attack": args.enable_mia_attack.lower() == "true",
+        "backdoor_train_poison_enabled": args.backdoor_train_poison_enabled.lower() == "true",
+        "backdoor_train_poison_client_id": args.backdoor_train_poison_client_id,
+        "backdoor_train_poison_rate": args.backdoor_train_poison_rate,
+        "backdoor_train_exclude_target_label": args.backdoor_train_exclude_target_label.lower() == "true",
+        "backdoor_train_seed": args.backdoor_train_seed,
         "load_saved_model": False,
         "retrain_only": spec["retrain_only"],
     }
