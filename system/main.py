@@ -2030,6 +2030,24 @@ def run(args):
                 if args.algorithm == "SCAFFOLD":
                     print("警告：SCAFFOLD 的控制变量将使用默认初始值（零）。")
 
+            # ASR-only evaluation of an existing checkpoint; do not enter FU/retraining
+            # and do not rebuild or mutate historical client-buffer sidecars.
+            if bool(getattr(args, "asr_eval_only", False)):
+                if bool(getattr(args, "enable_mia_attack", True)):
+                    raise ValueError("--asr_eval_only requires --enable_mia_attack false")
+                print("\\n============= ASR-only checkpoint evaluation =============")
+                run_attack_evaluation(
+                    global_model,
+                    server.clients[args.target_client_id],
+                    args,
+                    stage_name="asr_eval_only",
+                    display_name="ASR-only",
+                    attack_reference=None,
+                )
+                print("[ASR-only] 完成；未执行训练、遗忘或重训练。")
+                time_list.append(time.time() - start)
+                return
+
             client_local_param_states = None
             if isinstance(loaded_data, dict):
                 client_local_param_states = loaded_data.get("client_local_param_states")
@@ -3354,6 +3372,8 @@ if __name__ == "__main__":
     parser.add_argument('--fedu_utility_scale', type=float, default=0.35,
                         help="Scale for utility-preservation gradient in FedU dual objective")
     # 添加加载已保存模型参数
+    parser.add_argument('--asr_eval_only', type=str2bool, default=False,
+                        help="Evaluate ASR/Target Clean from an existing checkpoint only; requires load_saved_model=true and enable_mia_attack=false")
     parser.add_argument('-lsm', "--load_saved_model", type=str2bool, default=False,
                         help="Whether to load a saved model instead of training")
     parser.add_argument('-smp', "--saved_model_path", type=str, default="/home/siguangchen/zyj/FUcopy/system/results/exp_configs/global_model_Cifar10_FedAvg_test_1_fedau.pt",
