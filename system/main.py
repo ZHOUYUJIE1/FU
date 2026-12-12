@@ -234,6 +234,7 @@ def save_experiment_config(args, seed):
         "enable_mia_attack": getattr(args, "enable_mia_attack", None),
         "source_only": getattr(args, "source_only", None),
         "evaluate_only": getattr(args, "evaluate_only", None),
+        "client_buffer_checkpoint_path": getattr(args, "client_buffer_checkpoint_path", None),
         "source_asr_gate": getattr(args, "source_asr_gate", None),
         "backdoor_train_poison_enabled": getattr(args, "backdoor_train_poison_enabled", None),
         "backdoor_train_poison_client_id": getattr(args, "backdoor_train_poison_client_id", None),
@@ -2030,9 +2031,18 @@ def run(args):
             
             # 然后加载参数
             loaded_data = torch.load(model_path, map_location=args.device)
-            client_buffer_states, client_buffer_source = load_client_buffer_states_from_checkpoint(
-                model_path, loaded_data, map_location=args.device
+            buffer_checkpoint_path = (
+                getattr(args, "client_buffer_checkpoint_path", "").strip() or model_path
             )
+            buffer_checkpoint_data = loaded_data if buffer_checkpoint_path == model_path else {}
+            client_buffer_states, client_buffer_source = load_client_buffer_states_from_checkpoint(
+                buffer_checkpoint_path, buffer_checkpoint_data, map_location=args.device
+            )
+            if getattr(args, "client_buffer_checkpoint_path", "").strip() and not client_buffer_states:
+                raise FileNotFoundError(
+                    "client_buffer_checkpoint_path was supplied, but no client buffer states "
+                    f"were found beside/in {buffer_checkpoint_path}."
+                )
             
             # 检查是否是包含额外元信息的保存格式（SCAFFOLD/FedAvg增强格式）
             if isinstance(loaded_data, dict) and 'model_state_dict' in loaded_data:
@@ -3366,6 +3376,8 @@ if __name__ == "__main__":
                         help="Train and evaluate the poisoned Source model, save its checkpoint, and skip unlearning")
     parser.add_argument('--evaluate_only', type=str2bool, default=False,
                         help="Load a saved checkpoint, evaluate clean utility and ASR, and skip unlearning")
+    parser.add_argument('--client_buffer_checkpoint_path', type=str, default="",
+                        help="Optional checkpoint path whose saved per-client BN buffers should be restored for evaluation")
     parser.add_argument('--source_asr_gate', type=float, default=0.8,
                         help="Source ASR validity threshold used by source_only runs")
     parser.add_argument('--backdoor_train_poison_enabled', type=str2bool, default=False,
