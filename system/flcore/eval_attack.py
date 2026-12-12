@@ -1007,7 +1007,7 @@ def _evaluate_client_backdoor_split(
                     attack_portion=attack_portion,
                 )
                 if y is None:
-                    if max_batches is not None and batch_idx + 1 >= max_batches:
+                    if max_batches is not None and int(max_batches) > 0 and batch_idx + 1 >= int(max_batches):
                         break
                     continue
                 x, y = trigger_func(x, y)
@@ -1053,7 +1053,7 @@ def backdoor_attack(
     client,
     device,
     trigger_func=None,
-    max_batches=5,
+    max_batches=0,
     client_oriented=False,
     all_clients=None,
     forgotten_client_ids=None,
