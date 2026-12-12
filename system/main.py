@@ -933,6 +933,11 @@ def format_attack_summary_lines(mia_result, backdoor_output):
         f"MIA Sample Count Per Split: {reference.get('sample_count_per_split', 0)}",
         f"Backdoor Acc: {backdoor_acc:.4f}",
         f"Backdoor Trigger Applied: {int(bool(backdoor_details.get('trigger_applied', False)))}",
+        f"Target Client ASR: {backdoor_details.get('asr', 0.0):.6f}",
+        f"Target Client ASR Valid: {int(bool(backdoor_details.get('asr_valid', False)))}",
+        f"Target Client ASR Successes: {backdoor_details.get('num_attack_successes', 0)}",
+        f"Target Client ASR Samples: {backdoor_details.get('num_attack_samples', 0)}",
+        f"Target Label Excluded From ASR: {int(bool(backdoor_details.get('exclude_target_label_from_asr', False)))}",
     ]
     if isinstance(attack_training, dict) and attack_training.get("enabled"):
         lines.extend([
@@ -944,6 +949,15 @@ def format_attack_summary_lines(mia_result, backdoor_output):
         ])
 
     target_train_eval = backdoor_details.get("target_client_train_eval", {})
+    classwise_asr = backdoor_details.get("classwise_asr", {})
+    if isinstance(classwise_asr, dict):
+        for class_id, item in classwise_asr.items():
+            lines.append(
+                f"Target Client ASR Source Class {class_id}: "
+                f"{item.get('success_count', 0)}/{item.get('num_samples', 0)} "
+                f"({item.get('asr', 0.0):.6f})"
+            )
+
     if isinstance(target_train_eval, dict) and target_train_eval:
         lines.extend([
             f"Target Client ASR (Local Train): {target_train_eval.get('asr', 0.0):.4f}",
@@ -1051,7 +1065,7 @@ def run_attack_evaluation(
         target_asr = float(backdoor_details.get("asr", 0.0))
         target_asr_n = int(backdoor_details.get("num_attack_samples", 0))
         if target_asr_n > 0 and backdoor_details.get("asr_valid", True):
-            target_success_n = int(round(target_asr * target_asr_n))
+            target_success_n = int(backdoor_details.get("num_attack_successes", round(target_asr * target_asr_n)))
             print(
                 f"[{display_name}后门攻击] Target Client {backdoor_details.get('target_client_id')} "
                 f"ASR(test)={target_asr:.4%} ({target_success_n}/{target_asr_n})"
