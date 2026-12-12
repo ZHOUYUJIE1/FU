@@ -1080,7 +1080,12 @@ def run_attack_evaluation(
             f"{float(backdoor_details.get('clean_acc', 0.0)):.4%} "
             f"({int(backdoor_details.get('num_clean_samples', 0))} samples)"
         )
-        print(f"[{display_name}后门攻击] client-oriented ASR summary: {backdoor_acc:.4f}")
+        client_oriented_summary = backdoor_details.get("client_oriented", {}).get("global", {})
+        if client_oriented_summary:
+            print(
+                f"[{display_name}后门攻击] All-client sample-weighted ASR="
+                f"{float(client_oriented_summary.get('asr_sample_weighted', 0.0)):.4%}"
+            )
         if backdoor_details.get("classwise_asr"):
             for class_id, item in backdoor_details["classwise_asr"].items():
                 print(
