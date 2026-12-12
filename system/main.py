@@ -182,6 +182,7 @@ def save_experiment_config(args, seed):
         "num_clients": args.num_clients,
         "prev": args.prev,
         "times": args.times,
+        "result_tag": getattr(args, "result_tag", ""),
         "eval_gap": args.eval_gap,
         "save_folder_name": args.save_folder_name,
         "auto_break": args.auto_break,
