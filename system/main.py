@@ -938,6 +938,8 @@ def format_attack_summary_lines(mia_result, backdoor_output):
         f"Target Client ASR Valid: {int(bool(backdoor_details.get('asr_valid', False)))}",
         f"Target Client ASR Successes: {backdoor_details.get('num_attack_successes', 0)}",
         f"Target Client ASR Samples: {backdoor_details.get('num_attack_samples', 0)}",
+        f"Target Client Clean Acc: {backdoor_details.get('clean_acc', 0.0):.6f}",
+        f"Target Client Clean Samples: {backdoor_details.get('num_clean_samples', 0)}",
         f"Target Label Excluded From ASR: {int(bool(backdoor_details.get('exclude_target_label_from_asr', False)))}",
     ]
     if isinstance(attack_training, dict) and attack_training.get("enabled"):
@@ -1073,6 +1075,11 @@ def run_attack_evaluation(
             )
         else:
             print(f"[{display_name}后门攻击] Target ASR 无效：没有可评估的合格样本或未应用 trigger。")
+        print(
+            f"[{display_name}后门攻击] Target Client Clean(test)="
+            f"{float(backdoor_details.get('clean_acc', 0.0)):.4%} "
+            f"({int(backdoor_details.get('num_clean_samples', 0))} samples)"
+        )
         print(f"[{display_name}后门攻击] client-oriented ASR summary: {backdoor_acc:.4f}")
         if backdoor_details.get("classwise_asr"):
             for class_id, item in backdoor_details["classwise_asr"].items():
