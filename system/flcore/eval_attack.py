@@ -949,7 +949,45 @@ def _default_backdoor_trigger(
     return x, poisoned_y
 
 
-def _evaluate_client_backdoor_split(model, client, device, trigger_func=None, max_batches=5, data_source="test"):
+def _index_nested_batch(item, indices):
+    """Index a batch consistently for tensor, tuple, and list model inputs."""
+    if torch.is_tensor(item):
+        return item.index_select(0, indices.to(item.device))
+    if isinstance(item, tuple):
+        return tuple(_index_nested_batch(value, indices) for value in item)
+    if isinstance(item, list):
+        return [_index_nested_batch(value, indices) for value in item]
+    return item
+
+
+def _prepare_backdoor_attack_batch(x, y, target_label=None, attack_portion=1.0):
+    """Keep only eligible source classes, then select the exact attacked subset."""
+    if target_label is None:
+        eligible_indices = torch.arange(y.shape[0], device=y.device)
+    else:
+        eligible_indices = torch.nonzero(y != int(target_label), as_tuple=False).flatten()
+
+    eligible_count = int(eligible_indices.numel())
+    portion = min(max(float(attack_portion), 0.0), 1.0)
+    attack_count = int(np.ceil(portion * eligible_count)) if portion > 0.0 else 0
+    attack_count = max(0, min(eligible_count, attack_count))
+    if attack_count == 0:
+        return None, None
+
+    selected = eligible_indices[:attack_count]
+    return _index_nested_batch(x, selected), y.index_select(0, selected)
+
+
+def _evaluate_client_backdoor_split(
+    model,
+    client,
+    device,
+    trigger_func=None,
+    max_batches=5,
+    data_source="test",
+    target_label=None,
+    attack_portion=1.0,
+):
     model.eval()
     total = 0
     correct = 0
@@ -962,6 +1000,16 @@ def _evaluate_client_backdoor_split(model, client, device, trigger_func=None, ma
     with torch.no_grad():
         for batch_idx, (x, y) in enumerate(testloader):
             if trigger_func is not None:
+                x, y = _prepare_backdoor_attack_batch(
+                    x,
+                    y,
+                    target_label=target_label,
+                    attack_portion=attack_portion,
+                )
+                if y is None:
+                    if max_batches is not None and int(max_batches) > 0 and batch_idx + 1 >= int(max_batches):
+                        break
+                    continue
                 x, y = trigger_func(x, y)
             x = _move_to_device(x, device)
             y = y.to(device)
@@ -969,7 +1017,8 @@ def _evaluate_client_backdoor_split(model, client, device, trigger_func=None, ma
             pred = torch.argmax(output, dim=1)
             correct += (pred == y).sum().item()
             total += y.size(0)
-            if max_batches is not None and batch_idx >= max_batches:
+            # max_batches <= 0 means evaluate the complete split.
+            if max_batches is not None and int(max_batches) > 0 and batch_idx + 1 >= int(max_batches):
                 break
 
     acc = correct / max(total, 1)
@@ -1004,7 +1053,7 @@ def backdoor_attack(
     client,
     device,
     trigger_func=None,
-    max_batches=5,
+    max_batches=0,
     client_oriented=False,
     all_clients=None,
     forgotten_client_ids=None,
@@ -1032,19 +1081,29 @@ def backdoor_attack(
             target_label=trigger_target_label,
             patch_size=trigger_patch_size,
             patch_value=trigger_patch_value,
-            attack_portion=attack_portion,
+            attack_portion=1.0,
             label_mode=label_mode,
             num_classes=num_classes,
         )
 
-    target_asr, target_attack_n = _evaluate_client_backdoor_split(
-        model,
-        client,
-        device,
-        trigger_func=effective_trigger,
-        max_batches=max_batches,
-        data_source=data_source,
+    asr_target_label = (
+        int(trigger_target_label)
+        if str(label_mode).strip().lower() == "fixed_target"
+        else None
     )
+    if effective_trigger is None:
+        target_asr, target_attack_n = 0.0, 0
+    else:
+        target_asr, target_attack_n = _evaluate_client_backdoor_split(
+            model,
+            client,
+            device,
+            trigger_func=effective_trigger,
+            max_batches=max_batches,
+            data_source=data_source,
+            target_label=asr_target_label,
+            attack_portion=attack_portion,
+        )
     target_clean_acc, target_clean_n = _evaluate_client_backdoor_split(
         model,
         client,
@@ -1080,14 +1139,19 @@ def backdoor_attack(
 
     per_client = []
     for eval_client in eval_clients:
-        asr, attack_n = _evaluate_client_backdoor_split(
-            model,
-            eval_client,
-            device,
-            trigger_func=effective_trigger,
-            max_batches=max_batches,
-            data_source=data_source,
-        )
+        if effective_trigger is None:
+            asr, attack_n = 0.0, 0
+        else:
+            asr, attack_n = _evaluate_client_backdoor_split(
+                model,
+                eval_client,
+                device,
+                trigger_func=effective_trigger,
+                max_batches=max_batches,
+                data_source=data_source,
+                target_label=asr_target_label,
+                attack_portion=attack_portion,
+            )
         clean_acc, clean_n = _evaluate_client_backdoor_split(
             model,
             eval_client,

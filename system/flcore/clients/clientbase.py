@@ -157,22 +157,32 @@ class Client(object):
         rng = np.random.default_rng(self.backdoor_train_seed)
         poisoned_data = []
         poisoned_count = 0
-        eligible_count = 0
-        for x, y in train_data:
+        eligible_indices = []
+        for sample_idx, (_, y) in enumerate(train_data):
             label_value = int(y.item()) if torch.is_tensor(y) else int(y)
-            if self.backdoor_fedosd_target_client:
-                eligible = True
-            else:
-                eligible = not (
-                    self.backdoor_train_exclude_target_label
-                    and label_value == self.backdoor_train_target_label
-                )
+            eligible = self.backdoor_fedosd_target_client or not (
+                self.backdoor_train_exclude_target_label
+                and label_value == self.backdoor_train_target_label
+            )
             if eligible:
-                eligible_count += 1
-            if self.backdoor_fedosd_target_client:
-                do_poison = eligible
+                eligible_indices.append(sample_idx)
+
+        eligible_count = len(eligible_indices)
+        if self.backdoor_fedosd_target_client:
+            selected_poison_indices = set(eligible_indices)
+        else:
+            # Select an exact, reproducible quota rather than independent Bernoulli
+            # trials, so a configured 50% poison rate is actually 50% (up to one sample).
+            poison_count = int(round(self.backdoor_train_poison_rate * eligible_count))
+            if poison_count > 0:
+                selected = rng.choice(eligible_indices, size=poison_count, replace=False)
+                selected_poison_indices = set(int(idx) for idx in selected.tolist())
             else:
-                do_poison = eligible and (rng.random() < self.backdoor_train_poison_rate)
+                selected_poison_indices = set()
+
+        for sample_idx, (x, y) in enumerate(train_data):
+            label_value = int(y.item()) if torch.is_tensor(y) else int(y)
+            do_poison = sample_idx in selected_poison_indices
             if do_poison:
                 poisoned_x, trigger_applied = self._apply_backdoor_patch_to_sample(x)
                 if not trigger_applied:
