@@ -933,6 +933,8 @@ def _default_backdoor_trigger(
         if attack_count > 0 and patch > 0:
             tensor[:attack_count, ..., -patch:, -patch:] = patch_value
             trigger_applied = True
+    else:
+        raise ValueError("Default image backdoor requires a batched image tensor (N,C,H,W)")
 
     if trigger_applied and torch.is_tensor(y):
         poisoned_y = y.detach().clone()
@@ -1121,7 +1123,14 @@ def backdoor_attack(
         "asr": float(target_asr),
         "clean_acc": float(target_clean_acc),
         "num_attack_samples": int(target_attack_n),
+        "num_success": int(round(target_asr * target_attack_n)),
         "num_clean_samples": int(target_clean_n),
+        "valid_asr": bool(effective_trigger is not None and target_attack_n > 0),
+        "trigger_target_label": int(trigger_target_label),
+        "trigger_patch_size": int(trigger_patch_size),
+        "trigger_patch_value": float(trigger_patch_value),
+        "label_mode": str(label_mode),
+        "num_classes": num_classes,
         "trigger_applied": bool(effective_trigger is not None),
         "data_source": str(data_source).strip().lower(),
         "attack_portion": float(attack_portion),
@@ -1165,6 +1174,8 @@ def backdoor_attack(
             "asr": float(asr),
             "clean_acc": float(clean_acc),
             "num_attack_samples": int(attack_n),
+            "num_success": int(round(asr * attack_n)),
+            "valid_asr": bool(effective_trigger is not None and attack_n > 0),
             "num_clean_samples": int(clean_n),
         })
 
