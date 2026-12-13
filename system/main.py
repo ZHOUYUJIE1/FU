@@ -160,6 +160,12 @@ def save_experiment_config(args, seed):
     """保存实验配置"""
     config = {
         "seed": seed,
+        "source_only": bool(getattr(args, "source_only", False)),
+        "target_client_id": args.target_client_id,
+        "forget_strategy": args.forget_strategy,
+        "load_saved_model": args.load_saved_model,
+        "saved_model_path": getattr(args, "saved_model_path", ""),
+        "retrain_only": args.retrain_only,
         "goal": args.goal,
         "device": args.device,
         "device_id": args.device_id,
@@ -642,6 +648,8 @@ def _resolve_backdoor_eval_settings(args, display_name=None):
 
 
 def _build_target_attack_reference(args, target_client, eval_clients=None):
+    if not bool(getattr(args, "enable_mia_attack", True)):
+        return None
     mia_mode = str(getattr(args, "mia_mode", "target_lr")).strip().lower()
     if mia_mode in {"shadow_lr", "target_lr", "target_ref_lr", "direct_lr", "global_lr"}:
         reference_mode = "target_train_vs_target_test"
@@ -2722,6 +2730,9 @@ def run(args):
             mia_model=pre_mia_model,
             mia_model_source=pre_mia_model_source,
         )
+        if bool(getattr(args, "source_only", False)):
+            print("[Source-only] checkpoint and pre-forget attack evaluation saved; no unlearning.")
+            return
         if not _source_asr_gate_passed(args, backdoor_acc_pre):
             return
 
@@ -3226,6 +3237,8 @@ if __name__ == "__main__":
                         help="Random seed for reproducibility")
     parser.add_argument('--result_tag', type=str, default="",
                         help="Optional suffix for result artifacts to avoid overwriting other experiment runs")
+    parser.add_argument("--source_only", type=str2bool, default=False,
+                        help="Train Source, save checkpoint and pre-forget evaluation, then exit.")
     # 添加遗忘策略选择参数
     parser.add_argument('-fst', "--forget_strategy", type=str, default="gradient_reversal",
                         choices=["adversarial", "gradient_reversal", "fedcsa", "fedcsa_compare", "fedosd", "fedu", "fedau", "sifu"],
@@ -3437,6 +3450,19 @@ if __name__ == "__main__":
                         help="If True, only retrain from scratch excluding target client, without running forgetting algorithm")
     
     args = parser.parse_args()
+    if args.source_only and (args.load_saved_model or args.retrain_only or args.asr_eval_only):
+        parser.error("--source_only requires a new training run, not load/retrain/eval-only")
+    if args.asr_eval_only and not args.load_saved_model:
+        parser.error("--asr_eval_only requires --load_saved_model true")
+    if args.enable_backdoor_attack and (args.backdoor_auto_trigger or args.backdoor_train_poison_enabled):
+        if not 0 <= args.backdoor_target_label < args.num_classes:
+            parser.error("backdoor_target_label must be in [0, num_classes)")
+        if not 0 <= args.target_client_id < args.num_clients:
+            parser.error("target_client_id must be in [0, num_clients)")
+        if args.backdoor_train_poison_client_id >= args.num_clients:
+            parser.error("backdoor_train_poison_client_id out of range")
+        if args.backdoor_trigger_patch_size <= 0:
+            parser.error("backdoor_trigger_patch_size must be positive")
 
     os.environ["CUDA_VISIBLE_DEVICES"] = args.device_id
 
